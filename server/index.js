@@ -183,24 +183,34 @@ app.post('/api/generate', apiLimiter, async (req, res) => {
 // ── Authentication & OTP Email Verification (SMTP) ──────────────────────────
 const nodemailer = require('nodemailer');
 
-const smtpHost = process.env.SMTP_HOST || 'smtp.gmail.com';
-const smtpPort = parseInt(String(process.env.SMTP_PORT || '587').trim());
-const isSecure = String(process.env.SMTP_PORT || '').trim() === '465';
+const smtpHost = String(process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+const smtpPort = parseInt(String(process.env.SMTP_PORT || '587').trim(), 10);
+const isSecure = process.env.SMTP_SECURE !== undefined && String(process.env.SMTP_SECURE).trim() !== ''
+  ? String(process.env.SMTP_SECURE).trim().toLowerCase() === 'true'
+  : smtpPort === 465;
+const smtpUser = String(process.env.SMTP_USER || '').trim();
+const smtpPass = String(process.env.SMTP_PASS || '').replace(/\s+/g, '');
 
 const transporter = nodemailer.createTransport({
   host: smtpHost,
   port: smtpPort,
   secure: isSecure,
+  requireTLS: !isSecure && smtpPort === 587,
+  tls: {
+    minVersion: 'TLSv1.2',
+  },
   auth: {
-    user: process.env.SMTP_USER,
-    pass: String(process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+    user: smtpUser,
+    pass: smtpPass,
   },
   connectionTimeout: 15000, // Extended connection timeout to 15s to prevent timeouts on cold start / slow DNS
   greetingTimeout: 15000,
   socketTimeout: 20000,
 });
 
-console.log(`[SMTP Config] Active Host: ${smtpHost}, Port: ${smtpPort}, Secure: ${isSecure}, User: ${process.env.SMTP_USER ? process.env.SMTP_USER : 'Not Configured'}`);
+const smtpFrom = String(process.env.SMTP_FROM || '').trim() || `"Infopace Security" <${smtpUser || 'no-reply@infopace.com'}>`;
+
+console.log(`[SMTP Config] Active Host: ${smtpHost}, Port: ${smtpPort}, Secure: ${isSecure}, User: ${smtpUser || 'Not Configured'}`);
 
 const otpCache = {};
 
@@ -225,7 +235,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
     }
 
     const mailOptions = {
-      from: process.env.SMTP_FROM || `"Infopace Security" <${process.env.SMTP_USER}>`,
+      from: smtpFrom,
       to: email,
       subject: 'Your Market Research Verification OTP',
       text: `Your One-Time Password (OTP) for verification is: ${otp}\n\nThis OTP is valid for 10 minutes. Please enter it on the website to complete your signup.\n\nBest regards,\nInfopace Team`,
@@ -253,7 +263,7 @@ app.post('/api/auth/send-otp', async (req, res) => {
   } catch (err) {
     console.warn(`[OTP Fallback] SMTP failed, logging to console. For ${email}, the OTP is: ${otp}`, err.message);
     // Return mock success if SMTP is not configured or if SMTP_BYPASS is set to true
-    if (!process.env.SMTP_USER || process.env.SMTP_BYPASS === 'true') {
+    if (!smtpUser || process.env.SMTP_BYPASS === 'true') {
       return res.json({ success: true, message: `[TEST MODE] SMTP failed (${err.message}). OTP code is: ${otp}`, otp });
     }
     res.status(500).json({ error: `Failed to send verification email: ${err.message}. Please check server SMTP configuration.` });
@@ -369,7 +379,7 @@ app.post('/api/auth/welcome', async (req, res) => {
   }
 
   const welcomeMailOptions = {
-    from: process.env.SMTP_FROM || `"Infopace Security" <${process.env.SMTP_USER || 'no-reply@infopace.com'}>`,
+    from: smtpFrom,
     to: email,
     subject: 'Welcome to Infopace Market Intelligence!',
     text: `Hello ${name || 'User'},\n\nWelcome to Infopace Market Intelligence! We are thrilled to have you onboard.\n\nOur platform will help you analyze market trends, estimate TAM, segment target audiences, and evaluate competitors for your business ideas.\n\nBest regards,\nThe Infopace Team`,
@@ -397,7 +407,7 @@ app.post('/api/auth/welcome', async (req, res) => {
   };
 
   try {
-    if (!process.env.SMTP_USER) {
+    if (!smtpUser) {
       console.log(`[Welcome Email Fallback] SMTP not configured. Welcome email simulated for ${email}.`);
       return res.json({ success: true, message: 'Welcome email simulated successfully.' });
     }
@@ -431,7 +441,7 @@ app.post('/api/email/report', async (req, res) => {
     }
 
     const mailOptions = {
-      from: process.env.SMTP_FROM || `"Infopace Security" <${process.env.SMTP_USER || 'no-reply@infopace.com'}>`,
+      from: smtpFrom,
       to: email,
       subject: 'Your Infopace Market Research Report',
       text: `Hello ${name || 'User'},\n\nPlease find attached your requested Market Research Report PDF.\n\nBest regards,\nThe Infopace Team`,
@@ -465,7 +475,7 @@ app.post('/api/email/report', async (req, res) => {
       ]
     };
 
-    if (!process.env.SMTP_USER) {
+    if (!smtpUser) {
       console.log(`[Report Email Fallback] SMTP not configured. Report email simulation triggered for ${email} with attachment size: ${pdfBuffer.length} bytes.`);
       return res.json({ success: true, message: 'Report email simulated successfully.' });
     }
