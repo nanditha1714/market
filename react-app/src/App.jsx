@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef, Suspense, lazy } from 'react';
 import LoadingScreen from './components/LoadingScreen';
 import AboutSidebar from './components/AboutSidebar';
-import { callGemini, saveRecord, getRecord, getGoogleUserProfile, sendWelcomeEmail } from './services/api';
+import { callGemini, saveRecord, getRecord, getGoogleUserProfile } from './services/api';
 import { FALLBACK_DATA } from './constants';
 
 const LoginPage  = lazy(() => import('./components/LoginPage'));
@@ -177,12 +177,6 @@ export default function App() {
   const handleLogin = useCallback((userInfo) => {
     localStorage.setItem('infopace_user_session', JSON.stringify(userInfo));
     setUser(userInfo);
-    // Asynchronously trigger welcome email
-    if (userInfo.email) {
-      sendWelcomeEmail(userInfo.email, userInfo.name || '').catch(err => {
-        console.warn('Welcome email triggering failed:', err);
-      });
-    }
     window.location.hash = '#/survey';
   }, []);
 

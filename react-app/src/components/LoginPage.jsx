@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { sendOtp, verifyOtp } from '../services/api';
 import BackgroundCanvas from './BackgroundCanvas';
 
 const s = {
@@ -303,11 +302,6 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
 
   const [errors, setErrors] = useState({});
   const [currentSubStep, setCurrentSubStep] = useState(1); // 1 or 2
-  const [step, setStep] = useState('FORM'); // 'FORM' or 'OTP'
-  const [otp, setOtp] = useState('');
-  const [otpError, setOtpError] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [otpSentMsg, setOtpSentMsg] = useState(null);
   const [inputFocused, setInputFocused] = useState({});
 
   const set = (k) => (e) => {
@@ -360,61 +354,14 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     if (!validateStep2()) return;
-
-    const isGoogleAuth = initialGoogleUser && form.email === initialGoogleUser.email;
-
-    if (isGoogleAuth) {
-      onLogin(form);
-    } else {
-      setLoading(true);
-      setOtpError(null);
-      setOtpSentMsg(null);
-      const res = await sendOtp(form.email);
-      setLoading(false);
-      if (res.success) {
-        setStep('OTP');
-        setOtpSentMsg('A verification code has been sent to your email.');
-      } else {
-        setOtpError(res.error || 'Failed to send verification code. Please check SMTP settings.');
-      }
-    }
-  };
-
-  const handleVerify = async () => {
-    if (!otp || otp.trim().length !== 6) {
-      setOtpError('Please enter a 6-digit OTP code.');
-      return;
-    }
-    setLoading(true);
-    setOtpError(null);
-    const res = await verifyOtp(form.email, otp);
-    setLoading(false);
-    if (res.success) {
-      onLogin(form);
-    } else {
-      setOtpError(res.error || 'Invalid OTP code. Please try again.');
-    }
-  };
-
-  const handleResend = async () => {
-    setLoading(true);
-    setOtpError(null);
-    setOtpSentMsg(null);
-    const res = await sendOtp(form.email);
-    setLoading(false);
-    if (res.success) {
-      setOtpSentMsg('A new verification code has been sent.');
-    } else {
-      setOtpError(res.error || 'Failed to resend code.');
-    }
+    onLogin(form);
   };
 
   const renderStepIndicator = () => {
-    const isStep1 = step === 'FORM' && currentSubStep === 1;
-    const isStep2 = step === 'FORM' && currentSubStep === 2;
-    const isOTP = step === 'OTP';
+    const isStep1 = currentSubStep === 1;
+    const isStep2 = currentSubStep === 2;
     
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '28px', borderBottom: '1px solid #f1f5f9', paddingBottom: '16px' }}>
@@ -441,21 +388,21 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <div style={{
               width: '22px', height: '22px', borderRadius: '50%',
-              background: (isStep2 || isOTP) ? '#1e3a8a' : '#f1f5f9',
-              color: (isStep2 || isOTP) ? '#fff' : '#64748b', fontSize: '10px', fontWeight: 700,
-              border: (isStep2 || isOTP) ? 'none' : '1px solid #cbd5e1',
+              background: isStep2 ? '#1e3a8a' : '#f1f5f9',
+              color: isStep2 ? '#fff' : '#64748b', fontSize: '10px', fontWeight: 700,
+              border: isStep2 ? 'none' : '1px solid #cbd5e1',
               display: 'flex', alignItems: 'center', justifyContent: 'center'
             }}>
               2
             </div>
-            <span style={{ fontSize: '12.5px', fontWeight: (isStep2 || isOTP) ? 600 : 500, color: (isStep2 || isOTP) ? '#1e3a8a' : '#64748b' }}>
+            <span style={{ fontSize: '12.5px', fontWeight: isStep2 ? 600 : 500, color: isStep2 ? '#1e3a8a' : '#64748b' }}>
               Venture context
             </span>
           </div>
         </div>
         
         <div style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 600 }}>
-          {isStep1 ? '1 / 2' : (isStep2 ? '2 / 2' : 'Verify')}
+          {isStep1 ? '1 / 2' : '2 / 2'}
         </div>
       </div>
     );
@@ -576,7 +523,7 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
             {renderStepIndicator()}
 
             {/* Sub-step 1: Personal Details */}
-            {step === 'FORM' && currentSubStep === 1 && (
+            {currentSubStep === 1 && (
               <div>
                 <h3 style={s.cardTitle}>Personal details</h3>
                 <p style={s.cardSubtitle}>Stored securely. Never shared.</p>
@@ -769,16 +716,10 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
             )}
 
             {/* Sub-step 2: Venture Context */}
-            {step === 'FORM' && currentSubStep === 2 && (
+            {currentSubStep === 2 && (
               <div>
                 <h3 style={s.cardTitle}>Venture context</h3>
                 <p style={s.cardSubtitle}>Describe your core offering to feed the intelligence engine.</p>
-
-                {otpError && (
-                  <div style={{ padding: '10px 14px', background: '#fef2f2', color: '#dc2626', borderRadius: '6px', fontSize: '13px', fontWeight: 600, marginBottom: '20px', border: '1px solid #fecaca', textAlign: 'center' }}>
-                    ⚠️ {otpError}
-                  </div>
-                )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
                   <div style={s.field}>
@@ -822,7 +763,6 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
                 <div style={{ display: 'flex', gap: '12px' }}>
                   <button
                     onClick={() => setCurrentSubStep(1)}
-                    disabled={loading}
                     style={{
                       flex: '0 0 100px',
                       padding: '14px',
@@ -844,104 +784,14 @@ export default function LoginPage({ onLogin, initialGoogleUser, onOpenAbout }) {
                   
                   <button
                     onClick={handleSubmit}
-                    disabled={loading}
                     style={{
                       ...s.buttonPrimary,
-                      flex: 1,
-                      ...(loading ? s.buttonDisabled : {})
+                      flex: 1
                     }}
-                    onMouseOver={e => { if(!loading) e.currentTarget.style.background = '#1e293b' }}
-                    onMouseOut={e => { if(!loading) e.currentTarget.style.background = '#1e3a8a' }}
+                    onMouseOver={e => { e.currentTarget.style.background = '#1e293b' }}
+                    onMouseOut={e => { e.currentTarget.style.background = '#1e3a8a' }}
                   >
-                    {loading ? 'Processing...' : 'Proceed to Research'}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Step 3: OTP Verification */}
-            {step === 'OTP' && (
-              <div>
-                <h3 style={s.cardTitle}>Email Verification</h3>
-                <p style={s.cardSubtitle}>
-                  A 6-digit verification code has been sent to:<br/>
-                  <strong style={{ color: '#0f172a' }}>{form.email}</strong>
-                </p>
-
-                {otpSentMsg && (
-                  <div style={{ padding: '10px 14px', background: '#f0fdf4', color: '#16a34a', borderRadius: '6px', fontSize: '13px', fontWeight: 600, marginBottom: '20px', border: '1px solid #bbf7d0', textAlign: 'center' }}>
-                    ✓ {otpSentMsg}
-                  </div>
-                )}
-
-                {otpError && (
-                  <div style={{ padding: '10px 14px', background: '#fef2f2', color: '#dc2626', borderRadius: '6px', fontSize: '13px', fontWeight: 600, marginBottom: '20px', border: '1px solid #fecaca', textAlign: 'center' }}>
-                    ⚠️ {otpError}
-                  </div>
-                )}
-
-                <div style={{ ...s.field, marginBottom: '24px' }}>
-                  <label style={{ ...s.label, textAlign: 'center' }}>Enter 6-Digit Code</label>
-                  <div style={{ ...s.inputWrap, borderColor: getBorderColor('otp', otpError), boxShadow: getBoxShadow('otp') }}>
-                    <input
-                      type="text"
-                      maxLength={6}
-                      placeholder="000000"
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                      disabled={loading}
-                      onFocus={() => setFocus('otp', true)}
-                      onBlur={() => setFocus('otp', false)}
-                      style={{
-                        ...s.input,
-                        textAlign: 'center',
-                        fontSize: '22px',
-                        fontWeight: 700,
-                        letterSpacing: '10px',
-                        padding: '12px 16px',
-                        fontFamily: 'monospace'
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleVerify}
-                  disabled={loading || otp.length !== 6}
-                  style={{
-                    ...s.buttonPrimary,
-                    ...((loading || otp.length !== 6) ? s.buttonDisabled : {})
-                  }}
-                >
-                  {loading ? 'Verifying...' : 'Verify & Proceed'}
-                </button>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px' }}>
-                  <button
-                    onClick={handleResend}
-                    disabled={loading}
-                    style={{
-                      background: 'none', border: 'none', color: '#2563eb', fontSize: '13.5px', fontWeight: 600,
-                      cursor: loading ? 'not-allowed' : 'pointer', padding: 0
-                    }}
-                  >
-                    Resend Code
-                  </button>
-                  <button
-                    onClick={() => {
-                      setStep('FORM');
-                      setCurrentSubStep(2);
-                      setOtp('');
-                      setOtpError(null);
-                      setOtpSentMsg(null);
-                    }}
-                    disabled={loading}
-                    style={{
-                      background: 'none', border: 'none', color: '#64748b', fontSize: '13.5px', fontWeight: 600,
-                      cursor: loading ? 'not-allowed' : 'pointer', padding: 0
-                    }}
-                  >
-                    ← Edit Details
+                    Proceed to Research
                   </button>
                 </div>
               </div>
