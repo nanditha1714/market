@@ -193,12 +193,21 @@ export default function App() {
       data = await callGemini(enriched);
     } catch (err) {
       console.warn('callGemini failed, proceeding with fallback results:', err);
-      data = FALLBACK_DATA;
+      data = { ...FALLBACK_DATA, _apiError: err?.message || 'Request failed' };
     }
 
-    if (!data || data.error) {
+    if (data?._apiError) {
+      const { _apiError, ...cleanFallback } = data;
+      data = cleanFallback;
+      setErrorMsg(`AI report fallback active (${_apiError})`);
+      setTimeout(() => setErrorMsg(null), 12000);
+    } else if (!data || data.error) {
       console.warn('Backend API error or missing data, loading fallback results:', data?.error);
+      setErrorMsg(`AI report fallback active (${data?.details || data?.error || 'Empty response'})`);
+      setTimeout(() => setErrorMsg(null), 12000);
       data = FALLBACK_DATA;
+    } else {
+      setErrorMsg(null);
     }
 
     let dbRecordId = null;

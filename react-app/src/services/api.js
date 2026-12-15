@@ -32,6 +32,7 @@ async function fetchWithRetry(url, options = {}, retries = 2, delay = 1000) {
 // ── Call Backend Proxy instead of raw Gemini ─────────────────────────────────
 export async function callGemini(answers) {
   const maxAttempts = 2;
+  let lastErrMsg = 'Unable to reach AI backend';
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => {
@@ -50,25 +51,28 @@ export async function callGemini(answers) {
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
-        throw new Error(`HTTP error status ${res.status}: ${errBody}`);
+        const err = new Error(`HTTP ${res.status}: ${errBody || res.statusText}`);
+        err.noRetry = res.status >= 400 && res.status < 500 && res.status !== 429;
+        throw err;
       }
 
       const json = await res.json();
-      if (json.error) throw new Error(json.error);
+      if (json.error) throw new Error(json.details || json.error);
       
       console.log('✅ [callGemini] Real Gemini analysis received successfully!');
       return json;
     } catch (err) {
       clearTimeout(timeoutId);
-      console.warn(`⚠️ [callGemini] Attempt ${attempt} failed (${err?.message || err})`);
-      if (attempt === maxAttempts) {
+      lastErrMsg = err?.message || String(err);
+      console.warn(`⚠️ [callGemini] Attempt ${attempt} failed (${lastErrMsg})`);
+      if (err?.noRetry || attempt === maxAttempts) {
         console.error('❌ [callGemini] All attempts exhausted. Falling back to default data.');
-        return FALLBACK_DATA;
+        return { ...FALLBACK_DATA, _apiError: lastErrMsg };
       }
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
   }
-  return FALLBACK_DATA;
+  return { ...FALLBACK_DATA, _apiError: lastErrMsg };
 }
 
 // ── Upload screenshot to Supabase Storage ────────────────────────────────────

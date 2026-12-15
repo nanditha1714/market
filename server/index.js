@@ -30,7 +30,7 @@ const apiLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const GEMINI_KEY = process.env.GEMINI_API_KEY;
+const GEMINI_KEY = String(process.env.GEMINI_API_KEY || '').trim();
 
 // Keep building prompt server-side so prompt structure isn't exposed
 function buildPrompt(answers) {
@@ -124,6 +124,7 @@ app.post('/api/generate', apiLimiter, async (req, res) => {
   const prompt = buildPrompt(answers);
 
   const maxRetries = 2;
+  let lastError = 'Unknown error';
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       console.log(`Calling Gemini API (Attempt ${attempt}/${maxRetries})...`);
@@ -134,7 +135,12 @@ app.post('/api/generate', apiLimiter, async (req, res) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.7, maxOutputTokens: 8192 }
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.7,
+              maxOutputTokens: 8192,
+              thinkingConfig: { thinkingBudget: 0 }
+            }
           })
         }
       );
@@ -142,10 +148,13 @@ app.post('/api/generate', apiLimiter, async (req, res) => {
       const json = await response.json();
       let raw = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
       
-      if (!raw) {
-        console.error(`Gemini API Platform Error (attempt ${attempt}): HTTP`, response.status);
+      if (!response.ok || !raw) {
+        const apiErrMsg = json.error?.message || `HTTP ${response.status} - Empty Gemini response`;
+        console.error(`Gemini API Platform Error (attempt ${attempt}): HTTP`, response.status, apiErrMsg);
         console.error("Raw Payload:", JSON.stringify(json, null, 2));
-        throw new Error(json.error?.message || 'Empty Gemini response');
+        const err = new Error(apiErrMsg);
+        err.nonRetryable = response.status === 400 || response.status === 401 || response.status === 403;
+        throw err;
       }
       
       raw = raw.replace(/```json|```/g, '').trim();
@@ -165,14 +174,35 @@ app.post('/api/generate', apiLimiter, async (req, res) => {
         }
         throw parseErr;
       }
+
+      // Normalize competitor/segment/geo fields in case Gemini uses "value" instead of "share"
+      if (Array.isArray(data.competitors)) {
+        data.competitors = data.competitors.map(c => ({
+          ...c,
+          share: Number(c.share ?? c.value ?? 0)
+        }));
+      }
+      if (Array.isArray(data.segments)) {
+        data.segments = data.segments.map(seg => ({
+          ...seg,
+          value: Number(seg.value ?? seg.share ?? 0)
+        }));
+      }
+      if (Array.isArray(data.geo)) {
+        data.geo = data.geo.map(g => ({
+          ...g,
+          value: Number(g.value ?? g.share ?? 0)
+        }));
+      }
       
       console.log(`✅ Gemini generated successfully on attempt ${attempt}`);
       return res.json(data);
     } catch (err) {
-      console.warn(`⚠️ Gemini API call failed on attempt ${attempt}:`, err.message);
-      if (attempt === maxRetries) {
-        console.error('❌ All Gemini API attempts exhausted. Failing with 500.');
-        return res.status(500).json({ error: "Failed to generate market research" });
+      lastError = err.message || String(err);
+      console.warn(`⚠️ Gemini API call failed on attempt ${attempt}:`, lastError);
+      if (err.nonRetryable || attempt === maxRetries) {
+        console.error('❌ Gemini API generation failed. Failing with 500:', lastError);
+        return res.status(500).json({ error: "Failed to generate market research", details: lastError });
       }
       // Wait 1.5 seconds before retrying
       await new Promise(resolve => setTimeout(resolve, 1500));
